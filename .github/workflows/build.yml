@@ -1,16 +1,33 @@
-name: Build APK
+name: Build FanPrice APK
 on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Find project (folder or ZIP)
+        shell: bash
+        run: |
+          if [ ! -f settings.gradle ]; then
+            shopt -s nullglob
+            for z in *.zip; do unzip -oq "$z" -d "_src/${z%.zip}"; done
+          fi
+          found=$(find . -name settings.gradle -not -path './.git/*')
+          if [ -z "$found" ]; then echo "::error::Нет settings.gradle и ZIP с проектом"; exit 1; fi
+          if [ "$(echo "$found" | wc -l)" -gt 1 ]; then echo "::error::Найдено несколько проектов, оставьте один: $found"; exit 1; fi
+          echo "PROJECT=$(dirname "$found")" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      - run: gradle assembleDebug --stacktrace
-      - run: test -s app/build/outputs/apk/debug/app-debug.apk
+      - name: Build APK
+        run: gradle -p "$PROJECT" assembleDebug --stacktrace
+      - name: Check APK
+        run: test -s "$PROJECT/app/build/outputs/apk/debug/app-debug.apk"
       - uses: actions/upload-artifact@v4
-        with: { name: FanPrice-debug, path: app/build/outputs/apk/debug/app-debug.apk }
+        with:
+          name: FanPrice-debug
+          path: ${{ env.PROJECT }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
